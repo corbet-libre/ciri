@@ -1,3 +1,10 @@
+> [!NOTE]
+> This directory is an unmodified upstream Niri documentation snapshot kept
+> for source synchronization. ciri does not publish it as ciri documentation.
+> See the repository root `README.md` for ciri's command, paths, and runtime
+> identity, then use the current upstream Niri documentation for shared
+> compositor behavior and configuration grammar.
+
 Welcome to the niri documentation!
 
 Feel free to look through usage and [Getting started](./Getting-Started.md).

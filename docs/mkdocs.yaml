@@ -1,3 +1,6 @@
+# Verbatim upstream niri documentation; never built or published under ciri.
+# Overriding site_name/url/repo was rejected: this tree must stay byte-clean
+# against upstream. See README.md ("Upstream compatibility").
 site_name: niri
 docs_dir: wiki
 site_url: https://niri-wm.github.io/niri

@@ -29,7 +29,7 @@ impl ServiceChannel {
             credentials_unknown: true,
         };
         if let Err(err) = self.to_niri.send(client) {
-            warn!("error sending message to niri: {err:?}");
+            warn!("error sending message to ciri: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
@@ -44,7 +44,7 @@ impl ServiceChannel {
 }
 
 impl Start for ServiceChannel {
-    fn start(self, _monitor: bool) -> anyhow::Result<zbus::blocking::Connection> {
+    fn start(self) -> anyhow::Result<zbus::blocking::Connection> {
         let conn = zbus::blocking::connection::Builder::session()?
             .name("org.gnome.Mutter.ServiceChannel")?
             .serve_at("/org/gnome/Mutter/ServiceChannel", self)?

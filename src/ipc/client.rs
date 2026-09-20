@@ -1,4 +1,4 @@
-use std::io::{BufRead as _, ErrorKind};
+use std::io::ErrorKind;
 use std::iter::Peekable;
 use std::path::Path;
 use std::{env, slice};
@@ -15,8 +15,8 @@ use serde_json::json;
 use crate::cli::Msg;
 use crate::utils::version;
 
-pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Result<()> {
-    // For actions taking paths, prepend the niri CLI's working directory.
+pub fn handle_msg(mut msg: Msg, json: bool) -> anyhow::Result<()> {
+    // For actions taking paths, prepend the ciri CLI's working directory.
     if let Msg::Action {
         action:
             Action::Screenshot { path, .. }
@@ -49,30 +49,14 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         Msg::RequestError => Request::ReturnError,
         Msg::OverviewState => Request::OverviewState,
         Msg::Casts => Request::Casts,
-        Msg::RawRequest => {
-            let mut buf = Vec::new();
-            let mut stdin = std::io::stdin().lock();
-            stdin
-                .read_until(b'\n', &mut buf)
-                .context("error reading from stdin")?;
-            serde_json::from_slice(&buf).context("error parsing request JSON from stdin")?
-        }
     };
 
-    if print_request {
-        let json_str =
-            serde_json::to_string(&request).context("error formatting request as JSON")?;
-        println!("{json_str}");
-        return Ok(());
-    }
-
-    let is_event_stream = matches!(request, Request::EventStream);
-    let mut socket = Socket::connect().context("error connecting to the niri socket")?;
+    let mut socket = Socket::connect().context("error connecting to the ciri socket")?;
 
     let result = socket.send(request);
 
-    // For errors that can be caused by a version mismatch between the running niri instance and
-    // the niri msg CLI, we will try to fetch and compare the versions.
+    // For errors that can be caused by a version mismatch between the running ciri instance and
+    // the ciri msg CLI, we will try to fetch and compare the versions.
     let check_compositor_version = match &result {
         Err(err) => {
             // Response JSON parsing errors.
@@ -81,13 +65,13 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                 ErrorKind::InvalidData | ErrorKind::UnexpectedEof
             )
         }
-        // Error returned from niri.
+        // Error returned from ciri.
         Ok(Err(_)) => true,
         _ => false,
     };
 
     let compositor_version = if check_compositor_version && !matches!(msg, Msg::Version) {
-        // Reconnect to support older niri versions with one request per connection.
+        // Reconnect to support older protocol versions with one request per connection.
         Socket::connect()
             .and_then(|mut socket| socket.send(Request::Version))
             .ok()
@@ -105,16 +89,16 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         Some(Ok(Response::Version(compositor_version))) => {
             let cli_version = version();
             if cli_version != compositor_version {
-                eprintln!("Running niri compositor has a different version from the niri CLI:");
+                eprintln!("Running ciri compositor has a different version from the ciri CLI:");
                 eprintln!("Compositor version: {compositor_version}");
                 eprintln!("CLI version:        {cli_version}");
-                eprintln!("Did you forget to restart niri after an update?");
+                eprintln!("Did you forget to restart ciri after an update?");
                 eprintln!();
             }
         }
         Some(_) => {
-            eprintln!("Unable to get the running niri compositor version.");
-            eprintln!("Did you forget to restart niri after an update?");
+            eprintln!("Unable to get the running ciri compositor version.");
+            eprintln!("Did you forget to restart ciri after an update?");
             eprintln!();
         }
         None => {
@@ -123,8 +107,8 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         }
     }
 
-    let reply = result.context("error communicating with niri")?;
-    let response = reply.map_err(|err_msg| anyhow!(err_msg).context("niri returned an error"))?;
+    let reply = result.context("error communicating with ciri")?;
+    let response = reply.map_err(|err_msg| anyhow!(err_msg).context("ciri returned an error"))?;
 
     match msg {
         Msg::RequestError => {
@@ -149,8 +133,8 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
             }
 
             if cli_version != compositor_version {
-                eprintln!("Running niri compositor has a different version from the niri CLI.");
-                eprintln!("Did you forget to restart niri after an update?");
+                eprintln!("Running ciri compositor has a different version from the ciri CLI.");
+                eprintln!("Did you forget to restart ciri after an update?");
                 eprintln!();
             }
 
@@ -435,7 +419,7 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
 
             let mut read_event = socket.read_events();
             loop {
-                let event = read_event().context("error reading event from niri")?;
+                let event = read_event().context("error reading event from ciri")?;
 
                 if json {
                     let event = serde_json::to_string(&event).context("error formatting event")?;
@@ -564,19 +548,6 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
             for cast in casts {
                 print_cast(&cast);
                 println!();
-            }
-        }
-        Msg::RawRequest => {
-            let output = serde_json::to_string(&response).context("error formatting response")?;
-            println!("{output}");
-
-            if is_event_stream {
-                let mut read_event = socket.read_events();
-                loop {
-                    let event = read_event().context("error reading event from niri")?;
-                    let event = serde_json::to_string(&event).context("error formatting event")?;
-                    println!("{event}");
-                }
             }
         }
     }
@@ -780,7 +751,6 @@ fn print_cast(cast: &Cast) {
     let kind = match cast.kind {
         CastKind::PipeWire => "PipeWire",
         CastKind::WlrScreencopy => "wlr-screencopy",
-        CastKind::ExtImageCopyCapture => "ext-image-copy-capture",
     };
     println!("  Kind: {kind}");
 

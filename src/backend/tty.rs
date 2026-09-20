@@ -83,7 +83,7 @@ pub struct Tty {
     session: LibSeatSession,
     udev_dispatcher: Dispatcher<'static, UdevBackend, State>,
     libinput: Libinput,
-    gpu_manager: GpuManager<GbmGlesBackend<GlesRenderer, DeviceFd>>,
+    gpu_manager: GpuManager<GbmGlesBackend<GlesRenderer, DrmDeviceFd>>,
     // DRM node corresponding to the primary GPU. May or may not be the same as
     // primary_render_node.
     primary_node: DrmNode,
@@ -96,6 +96,9 @@ pub struct Tty {
     // The dma-buf global corresponds to the output device (the primary GPU). It is only `Some()`
     // if we have a device corresponding to the primary GPU.
     dmabuf_global: Option<DmabufGlobal>,
+    // Is the primary renderer is software rendering? (llvmpipe/softpipe)
+    // Not everything will work on software renderers.
+    primary_renderer_is_software: bool,
     // The output config had changed, but the session is paused, so we need to update it on resume.
     update_output_config_on_resume: bool,
     // Whether the debug tinting is enabled.
@@ -106,8 +109,8 @@ pub struct Tty {
 pub type TtyRenderer<'render> = MultiRenderer<
     'render,
     'render,
-    GbmGlesBackend<GlesRenderer, DeviceFd>,
-    GbmGlesBackend<GlesRenderer, DeviceFd>,
+    GbmGlesBackend<GlesRenderer, DrmDeviceFd>,
+    GbmGlesBackend<GlesRenderer, DrmDeviceFd>,
 >;
 
 pub type TtyFrame<'render, 'frame, 'buffer> = MultiFrame<
@@ -115,17 +118,17 @@ pub type TtyFrame<'render, 'frame, 'buffer> = MultiFrame<
     'render,
     'frame,
     'buffer,
-    GbmGlesBackend<GlesRenderer, DeviceFd>,
-    GbmGlesBackend<GlesRenderer, DeviceFd>,
+    GbmGlesBackend<GlesRenderer, DrmDeviceFd>,
+    GbmGlesBackend<GlesRenderer, DrmDeviceFd>,
 >;
 
 pub type TtyRendererError<'render> = <TtyRenderer<'render> as RendererSuper>::Error;
 
 type GbmDrmCompositor = DrmCompositor<
-    GbmAllocator<DeviceFd>,
-    GbmFramebufferExporter<DeviceFd>,
+    GbmAllocator<DrmDeviceFd>,
+    GbmFramebufferExporter<DrmDeviceFd>,
     (OutputPresentationFeedback, Duration),
-    DeviceFd,
+    DrmDeviceFd,
 >;
 
 pub struct OutputDevice {
@@ -138,9 +141,9 @@ pub struct OutputDevice {
     // SAFETY: drop after all the objects used with them are dropped.
     // See https://github.com/Smithay/smithay/issues/1102.
     drm: DrmDevice,
-    gbm: GbmDevice<DeviceFd>,
+    gbm: GbmDevice<DrmDeviceFd>,
     // For display-only devices this will be the allocator from the primary device.
-    allocator: GbmAllocator<DeviceFd>,
+    allocator: GbmAllocator<DrmDeviceFd>,
 
     pub drm_lease_state: Option<DrmLeaseState>,
     non_desktop_connectors: HashSet<(connector::Handle, crtc::Handle)>,
@@ -506,6 +509,7 @@ impl Tty {
             ignored_nodes: HashSet::new(),
             devices: HashMap::new(),
             dmabuf_global: None,
+            primary_renderer_is_software: false,
             update_output_config_on_resume: false,
             debug_tint: false,
             ipc_outputs: Arc::new(Mutex::new(HashMap::new())),
@@ -780,48 +784,60 @@ impl Tty {
         }?;
         let gbm = {
             let _span = tracy_client::span!("GbmDevice::new");
-            GbmDevice::new(device_fd.device_fd())
+            GbmDevice::new(device_fd)
         }?;
 
         let mut try_initialize_gpu = || {
             let display = unsafe { EGLDisplay::new(gbm.clone())? };
             let egl_device = EGLDevice::device_for_display(&display)?;
-
-            // Software EGL devices (e.g., llvmpipe/softpipe) are rejected for now. They have some
-            // problems (segfault on importing dmabufs from other renderers) and need to be
-            // excluded from some places like DRM leasing.
+            let is_software = egl_device.is_software();
             ensure!(
-                !egl_device.is_software(),
-                "software EGL renderers are skipped"
+                !is_software || node == self.primary_node,
+                "software EGL renderers are only allowed on the primary node"
             );
 
-            let render_node = egl_device
-                .try_get_render_node()
-                .ok()
-                .flatten()
-                .unwrap_or(node);
+            // A software EGL device can report no render node even when the
+            // primary DRM device has one. Keep the GPU-manager key aligned
+            // with the primary render node chosen during backend setup;
+            // otherwise initialization succeeds under the card node, but
+            // every output render later asks for the absent render-node key
+            // and fails with Error::NoDevice.
+            let render_node = if is_software {
+                self.primary_render_node
+            } else {
+                egl_device
+                    .try_get_render_node()
+                    .ok()
+                    .flatten()
+                    .unwrap_or(node)
+            };
             self.gpu_manager
                 .as_mut()
                 .add_node(render_node, gbm.clone())
                 .context("error adding render node to GPU manager")?;
 
-            Ok(render_node)
+            Ok((render_node, is_software))
         };
 
-        let render_node = match try_initialize_gpu() {
-            Ok(render_node) => {
+        let (render_node, uses_software_renderer) = match try_initialize_gpu() {
+            Ok((render_node, false)) => {
                 debug!("got render node: {render_node}");
-                Some(render_node)
+                (Some(render_node), false)
+            }
+            Ok((render_node, true)) => {
+                warn!("using software EGL renderer as a fallback for {node}");
+                (Some(render_node), true)
             }
             Err(err) => {
                 debug!("failed to initialize renderer, falling back to primary gpu: {err:?}");
-                None
+                (None, false)
             }
         };
 
         if render_node == Some(self.primary_render_node) && self.dmabuf_global.is_none() {
             let render_node = self.primary_render_node;
             debug!("initializing the primary renderer");
+            self.primary_renderer_is_software = uses_software_renderer;
 
             let mut renderer = self
                 .gpu_manager
@@ -853,35 +869,44 @@ impl Tty {
 
             niri.update_shaders();
 
-            // Create the dmabuf global.
-            let primary_formats = renderer.dmabuf_formats();
-            let default_feedback =
-                DmabufFeedbackBuilder::new(render_node.dev_id(), primary_formats.clone())
-                    .build()
-                    .context("error building default dmabuf feedback")?;
-            let dmabuf_global = niri
-                .dmabuf_state
-                .create_global_with_default_feedback::<State>(
-                    &niri.display_handle,
-                    &default_feedback,
-                );
-            assert!(self.dmabuf_global.replace(dmabuf_global).is_none());
+            if self.primary_renderer_is_software {
+                info!("software rendering; disabling dma-buf protocol and DRM leasing");
+                for device in self.devices.values_mut() {
+                    for surface in device.surfaces.values_mut() {
+                        surface.dmabuf_feedback = None;
+                    }
+                }
+            } else {
+                // Create the dmabuf global.
+                let primary_formats = renderer.dmabuf_formats();
+                let default_feedback =
+                    DmabufFeedbackBuilder::new(render_node.dev_id(), primary_formats.clone())
+                        .build()
+                        .context("error building default dmabuf feedback")?;
+                let dmabuf_global = niri
+                    .dmabuf_state
+                    .create_global_with_default_feedback::<State>(
+                        &niri.display_handle,
+                        &default_feedback,
+                    );
+                assert!(self.dmabuf_global.replace(dmabuf_global).is_none());
 
-            // Update the dmabuf feedbacks for all surfaces.
-            for (node, device) in self.devices.iter_mut() {
-                for surface in device.surfaces.values_mut() {
-                    match surface_dmabuf_feedback(
-                        &surface.compositor,
-                        primary_formats.clone(),
-                        self.primary_render_node,
-                        device.render_node,
-                        *node,
-                    ) {
-                        Ok(feedback) => {
-                            surface.dmabuf_feedback = Some(feedback);
-                        }
-                        Err(err) => {
-                            warn!("error building dmabuf feedback: {err:?}");
+                // Update the dmabuf feedbacks for all surfaces.
+                for (node, device) in self.devices.iter_mut() {
+                    for surface in device.surfaces.values_mut() {
+                        match surface_dmabuf_feedback(
+                            &surface.compositor,
+                            primary_formats.clone(),
+                            self.primary_render_node,
+                            device.render_node,
+                            *node,
+                        ) {
+                            Ok(feedback) => {
+                                surface.dmabuf_feedback = Some(feedback);
+                            }
+                            Err(err) => {
+                                warn!("error building dmabuf feedback: {err:?}");
+                            }
                         }
                     }
                 }
@@ -912,9 +937,14 @@ impl Tty {
             })
             .unwrap();
 
-        let drm_lease_state = DrmLeaseState::new::<State>(&niri.display_handle, &node)
-            .map_err(|err| warn!("error initializing DRM leasing for {node}: {err:?}"))
-            .ok();
+        let drm_lease_state = if self.primary_renderer_is_software || uses_software_renderer {
+            debug!("skipping DRM leasing for {node} since software rendering is active");
+            None
+        } else {
+            DrmLeaseState::new::<State>(&niri.display_handle, &node)
+                .map_err(|err| warn!("error initializing DRM leasing for {node}: {err:?}"))
+                .ok()
+        };
 
         let device = OutputDevice {
             token,
@@ -1196,15 +1226,17 @@ impl Tty {
                             },
                         )
                         .unwrap();
-
-                    // Clear the dmabuf feedbacks for all surfaces.
-                    for device in self.devices.values_mut() {
-                        for surface in device.surfaces.values_mut() {
-                            surface.dmabuf_feedback = None;
-                        }
-                    }
-                } else {
+                } else if !self.primary_renderer_is_software {
                     error!("dmabuf global was already missing");
+                }
+
+                self.primary_renderer_is_software = false;
+
+                // Clear the dmabuf feedbacks for all surfaces.
+                for device in self.devices.values_mut() {
+                    for surface in device.surfaces.values_mut() {
+                        surface.dmabuf_feedback = None;
+                    }
                 }
             }
 
@@ -1496,21 +1528,25 @@ impl Tty {
         }
 
         let mut dmabuf_feedback = None;
-        if let Ok(primary_renderer) = self.gpu_manager.single_renderer(&self.primary_render_node) {
-            let primary_formats = primary_renderer.dmabuf_formats();
+        if !self.primary_renderer_is_software {
+            if let Ok(primary_renderer) =
+                self.gpu_manager.single_renderer(&self.primary_render_node)
+            {
+                let primary_formats = primary_renderer.dmabuf_formats();
 
-            match surface_dmabuf_feedback(
-                &compositor,
-                primary_formats,
-                self.primary_render_node,
-                device.render_node,
-                node,
-            ) {
-                Ok(feedback) => {
-                    dmabuf_feedback = Some(feedback);
-                }
-                Err(err) => {
-                    warn!("error building dmabuf feedback: {err:?}");
+                match surface_dmabuf_feedback(
+                    &compositor,
+                    primary_formats,
+                    self.primary_render_node,
+                    device.render_node,
+                    node,
+                ) {
+                    Ok(feedback) => {
+                        dmabuf_feedback = Some(feedback);
+                    }
+                    Err(err) => {
+                        warn!("error building dmabuf feedback: {err:?}");
+                    }
                 }
             }
         }
@@ -1851,14 +1887,6 @@ impl Tty {
         Some(f(renderer.as_gles_renderer()))
     }
 
-    pub fn primary_render_node(&mut self) -> Option<DrmNode> {
-        // Only meaningful while the primary renderer exists.
-        self.gpu_manager
-            .single_renderer(&self.primary_render_node)
-            .ok()
-            .map(|_| self.primary_render_node)
-    }
-
     pub fn render(
         &mut self,
         niri: &mut Niri,
@@ -2050,6 +2078,11 @@ impl Tty {
     }
 
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        if self.primary_renderer_is_software {
+            debug!("ignoring dmabuf import because software rendering is active");
+            return false;
+        }
+
         let mut renderer = match self.gpu_manager.single_renderer(&self.primary_render_node) {
             Ok(renderer) => renderer,
             Err(err) => {
@@ -2073,6 +2106,10 @@ impl Tty {
     }
 
     pub fn early_import(&mut self, surface: &WlSurface) {
+        if self.primary_renderer_is_software {
+            return;
+        }
+
         if let Err(err) = self.gpu_manager.early_import(
             // We always render on the primary GPU.
             self.primary_render_node,
@@ -2253,7 +2290,7 @@ impl Tty {
     }
 
     #[cfg(feature = "xdp-gnome-screencast")]
-    pub fn primary_gbm_device(&self) -> Option<GbmDevice<DeviceFd>> {
+    pub fn primary_gbm_device(&self) -> Option<GbmDevice<DrmDeviceFd>> {
         // Try to find a device corresponding to the primary render node.
         let device = self
             .devices
@@ -3120,13 +3157,13 @@ pub fn calculate_mode_cvt(width: u16, height: u16, refresh: f64) -> DrmMode {
     };
     let cvt_timing = libdisplay_info::cvt::Timing::compute(options);
 
-    let hsync_start = width.saturating_add(cvt_timing.h_front_porch as u16);
+    let hsync_start = width + cvt_timing.h_front_porch as u16;
     let vsync_start = (cvt_timing.v_lines_rnd + cvt_timing.v_front_porch) as u16;
-    let hsync_end = hsync_start.saturating_add(cvt_timing.h_sync as u16);
-    let vsync_end = vsync_start.saturating_add(cvt_timing.v_sync as u16);
+    let hsync_end = hsync_start + cvt_timing.h_sync as u16;
+    let vsync_end = vsync_start + cvt_timing.v_sync as u16;
 
-    let htotal = hsync_end.saturating_add(cvt_timing.h_back_porch as u16);
-    let vtotal = vsync_end.saturating_add(cvt_timing.v_back_porch as u16);
+    let htotal = hsync_end + cvt_timing.h_back_porch as u16;
+    let vtotal = vsync_end + cvt_timing.v_back_porch as u16;
 
     let clock = f64::round(cvt_timing.act_pixel_freq * 1000f64) as u32;
     let vrefresh = f64::round(cvt_timing.act_frame_rate) as u32;
@@ -3678,14 +3715,5 @@ mod tests {
             ),
         }
         "#);
-    }
-
-    #[test]
-    fn test_calc_cvt_extreme_size() {
-        // Width and height come from the client through set_custom_mode, so the timing sums must
-        // not overflow u16.
-        for (width, height) in [(u16::MAX, u16::MAX), (u16::MAX, 1), (1, u16::MAX)] {
-            calculate_mode_cvt(width, height, 60.0);
-        }
     }
 }

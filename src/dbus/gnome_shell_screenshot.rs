@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use niri_ipc::PickedColor;
+use zbus::fdo::{self, RequestNameFlags};
 use zbus::zvariant::OwnedValue;
-use zbus::{fdo, interface, zvariant};
+use zbus::{interface, zvariant};
 
-use super::{request_name, Start};
+use super::Start;
 
 pub struct Screenshot {
     to_niri: calloop::channel::Sender<ScreenshotToNiri>,
@@ -33,7 +34,7 @@ impl Screenshot {
             .to_niri
             .send(ScreenshotToNiri::TakeScreenshot { include_cursor })
         {
-            warn!("error sending message to niri: {err:?}");
+            warn!("error sending message to ciri: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
@@ -43,7 +44,7 @@ impl Screenshot {
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
             Err(err) => {
-                warn!("error receiving message from niri: {err:?}");
+                warn!("error receiving message from ciri: {err:?}");
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
         };
@@ -54,7 +55,7 @@ impl Screenshot {
     async fn pick_color(&self) -> fdo::Result<HashMap<String, OwnedValue>> {
         let (tx, rx) = async_channel::bounded(1);
         if let Err(err) = self.to_niri.send(ScreenshotToNiri::PickColor(tx)) {
-            warn!("error sending pick color message to niri: {err:?}");
+            warn!("error sending pick color message to ciri: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
@@ -64,7 +65,7 @@ impl Screenshot {
                 return Err(fdo::Error::Failed("no color picked".to_owned()));
             }
             Err(err) => {
-                warn!("error receiving message from niri: {err:?}");
+                warn!("error receiving message from ciri: {err:?}");
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
         };
@@ -90,11 +91,15 @@ impl Screenshot {
 }
 
 impl Start for Screenshot {
-    fn start(self, monitor: bool) -> anyhow::Result<zbus::blocking::Connection> {
+    fn start(self) -> anyhow::Result<zbus::blocking::Connection> {
         let conn = zbus::blocking::Connection::session()?;
+        let flags = RequestNameFlags::AllowReplacement
+            | RequestNameFlags::ReplaceExisting
+            | RequestNameFlags::DoNotQueue;
+
         conn.object_server()
             .at("/org/gnome/Shell/Screenshot", self)?;
-        request_name(&conn, "org.gnome.Shell.Screenshot", monitor)?;
+        conn.request_name_with_flags("org.gnome.Shell.Screenshot", flags)?;
 
         Ok(conn)
     }

@@ -1,0 +1,16 @@
+schema = 1
+project = "ciri"
+
+# Nix native check follows the existing flake. Graphical/TTY/foreign-runtime evidence remains separate.
+
+[checks.native]
+kind = "nix"
+mode = "native"
+
+[checks.eval]
+kind = "nix"
+mode = "eval"
+
+[checks.fmt]
+kind = "cargo"
+actions = ["fmt"]

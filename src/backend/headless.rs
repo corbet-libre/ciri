@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use anyhow::Context as _;
 use niri_config::OutputName;
 use smithay::backend::allocator::dmabuf::Dmabuf;
-use smithay::backend::drm::DrmNode;
 use smithay::backend::egl::native::EGLSurfacelessDisplay;
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::renderer::element::RenderElementStates;
@@ -61,7 +60,7 @@ impl Headless {
 
     pub fn add_output(&mut self, niri: &mut Niri, n: u8, size: (u16, u16)) {
         let connector = format!("headless-{n}");
-        let make = "niri".to_string();
+        let make = "ciri".to_string();
         let model = "headless".to_string();
         let serial = n.to_string();
 
@@ -126,10 +125,6 @@ impl Headless {
         f: impl FnOnce(&mut GlesRenderer) -> T,
     ) -> Option<T> {
         self.renderer.as_mut().map(f)
-    }
-
-    pub fn primary_render_node(&mut self) -> Option<DrmNode> {
-        None
     }
 
     pub fn render(&mut self, niri: &mut Niri, output: &Output) -> RenderResult {

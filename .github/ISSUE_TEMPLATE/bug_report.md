@@ -9,7 +9,7 @@ assignees: ''
 
 <!-- Please describe the issue here at the top, then fill in the system information below. -->
 
-<!-- Attaching your full niri config can help diagnose the problem. -->
+<!-- Attaching your full Ciri config can help diagnose the problem. -->
 <details><summary>Config</summary>
 
 ```kdl
@@ -23,17 +23,17 @@ If you have a problem with a specific app, please verify that it is running on W
 
 You can also check what process the window PID belongs to:
 
-$ readlink /proc/$(niri msg --json pick-window | jq .pid)/exe
+$ readlink /proc/$(ciri msg --json pick-window | jq .pid)/exe
 
 If this points to xwayland-satellite, then it's an X11 window.
 
-Please report issues with X11 apps to xwayland-satellite instead of niri: https://github.com/Supreeeme/xwayland-satellite/issues
+Please report issues with X11 apps to xwayland-satellite instead of Ciri: https://github.com/Supreeeme/xwayland-satellite/issues
 -->
 
 ### System Information
 
-<!-- Paste the output of `niri -V`, e.g. niri 25.02 (b94a5db) -->
-* niri version: 
+<!-- Paste the output of `ciri -V`, e.g. ciri 26.04 (b94a5db) -->
+* Ciri version:
 
 <!-- Write your distribution, e.g. Fedora 40 Silverblue -->
 * Distro: 
@@ -42,13 +42,4 @@ Please report issues with X11 apps to xwayland-satellite instead of niri: https:
 * GPU: 
 
 <!-- Write your CPU vendor and model, e.g. AMD Ryzen 7 6800H -->
-* CPU: 
-
-### Checklist
-
-<!-- You can put an x inside the following checkboxes to check them. -->
-* [ ] I searched existing issues and discussions and this issue was not already reported.
-
-<!-- We do not allow LLM-written issues and comments. -->
-<!-- https://github.com/niri-wm/niri/blob/main/CONTRIBUTING.md -->
-* [ ] I did not use an LLM to write this issue.
+* CPU:

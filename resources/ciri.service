@@ -1,0 +1,17 @@
+# Derived from upstream niri resources/niri.service; the ciri rename and
+# deltas are contributed under Apache-2.0 OR GPL-3.0-or-later. The file as a
+# whole remains GPL-3.0-or-later. See LICENSING.md.
+[Unit]
+Description=ciri scrollable-tiling Wayland compositor
+BindsTo=graphical-session.target
+Before=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+
+Wants=xdg-desktop-autostart.target
+Before=xdg-desktop-autostart.target
+
+[Service]
+Slice=session.slice
+Type=notify
+ExecStart=ciri --session

@@ -4,11 +4,12 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use smithay::utils::Size;
+use zbus::fdo::RequestNameFlags;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{self, OwnedValue, Type};
 use zbus::{fdo, interface};
 
-use super::{request_name, Start};
+use super::Start;
 use crate::backend::IpcOutputMap;
 use crate::utils::is_laptop_panel;
 use crate::utils::scale::supported_scales;
@@ -245,7 +246,7 @@ impl DisplayConfig {
             return Ok(());
         }
         if let Err(err) = self.to_niri.send(new_conf) {
-            warn!("error sending message to niri: {err:?}");
+            warn!("error sending message to ciri: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
         Ok(())
@@ -293,11 +294,15 @@ impl DisplayConfig {
 }
 
 impl Start for DisplayConfig {
-    fn start(self, monitor: bool) -> anyhow::Result<zbus::blocking::Connection> {
+    fn start(self) -> anyhow::Result<zbus::blocking::Connection> {
         let conn = zbus::blocking::Connection::session()?;
+        let flags = RequestNameFlags::AllowReplacement
+            | RequestNameFlags::ReplaceExisting
+            | RequestNameFlags::DoNotQueue;
+
         conn.object_server()
             .at("/org/gnome/Mutter/DisplayConfig", self)?;
-        request_name(&conn, "org.gnome.Mutter.DisplayConfig", monitor)?;
+        conn.request_name_with_flags("org.gnome.Mutter.DisplayConfig", flags)?;
 
         Ok(conn)
     }

@@ -3,7 +3,7 @@ use std::thread;
 
 use accesskit::{
     ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Live, Node, NodeId, Role,
-    TreeId, TreeInfo, TreeUpdate,
+    Tree, TreeId, TreeUpdate,
 };
 use accesskit_unix::Adapter;
 use calloop::LoopHandle;
@@ -320,9 +320,9 @@ impl Niri {
             ID_MRU,
         ]);
 
-        let tree = TreeInfo {
+        let tree = Tree {
             root: ID_ROOT,
-            toolkit_name: Some(String::from("niri")),
+            toolkit_name: Some(String::from("ciri")),
             toolkit_version: None,
         };
 

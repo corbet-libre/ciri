@@ -11,13 +11,13 @@ use futures_util::StreamExt;
 use smithay::backend::input::{KeyState, Keycode};
 use smithay::input::keyboard::{xkb, Keysym};
 use zbus::blocking::object_server::InterfaceRef;
+use zbus::fdo::{self, RequestNameFlags};
 use zbus::message::Header;
 use zbus::names::{BusName, OwnedUniqueName, UniqueName};
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{NoneValue, OwnedObjectPath, SerializeDict, Type, Value};
-use zbus::{fdo, interface, DBusError};
+use zbus::{interface, DBusError};
 
-use super::request_name;
 use crate::niri::{PointContents, State};
 use crate::utils::get_credentials_for_surface;
 
@@ -443,7 +443,7 @@ impl PointerLocator {
         let sender = OwnedUniqueName::from(sender.to_owned());
 
         if let Err(err) = self.to_niri.send(A11yManagerToNiri::QueryPointer) {
-            warn!("error sending message to niri: {err:?}");
+            warn!("error sending message to ciri: {err:?}");
             return Err(A11yError::Failed("internal error".to_owned()));
         }
 
@@ -451,7 +451,7 @@ impl PointerLocator {
             Ok(NiriToA11yManager::PointerContents(Some((data, x, y)))) => Ok((data, x, y)),
             Ok(NiriToA11yManager::PointerContents(None)) => Err(A11yError::UnknownToplevel),
             Err(err) => {
-                warn!("error receiving message from niri: {err:?}");
+                warn!("error receiving message from ciri: {err:?}");
                 Err(A11yError::Failed("internal error".to_owned()))
             }
         };
@@ -563,8 +563,12 @@ impl Manager {
         }
     }
 
-    pub fn start(&self, monitor: bool) -> anyhow::Result<zbus::blocking::Connection> {
+    pub fn start(&self) -> anyhow::Result<zbus::blocking::Connection> {
         let conn = zbus::blocking::Connection::session()?;
+        let flags = RequestNameFlags::AllowReplacement
+            | RequestNameFlags::ReplaceExisting
+            | RequestNameFlags::DoNotQueue;
+
         conn.object_server().at(
             "/org/freedesktop/a11y/Manager",
             self.keyboard_monitor.clone(),
@@ -573,7 +577,7 @@ impl Manager {
             "/org/freedesktop/a11y/Manager",
             self.pointer_locator.clone(),
         )?;
-        request_name(&conn, "org.freedesktop.a11y.Manager", monitor)?;
+        conn.request_name_with_flags("org.freedesktop.a11y.Manager", flags)?;
 
         let iface = conn
             .object_server()

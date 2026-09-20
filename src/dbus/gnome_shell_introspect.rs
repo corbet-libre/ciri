@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 
+use zbus::fdo::{self, RequestNameFlags};
+use zbus::interface;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{SerializeDict, Type, Value};
-use zbus::{fdo, interface};
 
-use super::{request_name, Start};
+use super::Start;
 
 pub struct Introspect {
     to_niri: calloop::channel::Sender<IntrospectToNiri>,
@@ -37,14 +38,14 @@ pub struct WindowProperties {
 impl Introspect {
     async fn get_windows(&self) -> fdo::Result<HashMap<u64, WindowProperties>> {
         if let Err(err) = self.to_niri.send(IntrospectToNiri::GetWindows) {
-            warn!("error sending message to niri: {err:?}");
+            warn!("error sending message to ciri: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
         match self.from_niri.recv().await {
             Ok(NiriToIntrospect::Windows(windows)) => Ok(windows),
             Err(err) => {
-                warn!("error receiving message from niri: {err:?}");
+                warn!("error receiving message from ciri: {err:?}");
                 Err(fdo::Error::Failed("internal error".to_owned()))
             }
         }
@@ -66,11 +67,15 @@ impl Introspect {
 }
 
 impl Start for Introspect {
-    fn start(self, monitor: bool) -> anyhow::Result<zbus::blocking::Connection> {
+    fn start(self) -> anyhow::Result<zbus::blocking::Connection> {
         let conn = zbus::blocking::Connection::session()?;
+        let flags = RequestNameFlags::AllowReplacement
+            | RequestNameFlags::ReplaceExisting
+            | RequestNameFlags::DoNotQueue;
+
         conn.object_server()
             .at("/org/gnome/Shell/Introspect", self)?;
-        request_name(&conn, "org.gnome.Shell.Introspect", monitor)?;
+        conn.request_name_with_flags("org.gnome.Shell.Introspect", flags)?;
 
         Ok(conn)
     }

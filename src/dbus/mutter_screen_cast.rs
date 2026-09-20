@@ -4,11 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
+use zbus::fdo::RequestNameFlags;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::zvariant::{DeserializeDict, OwnedObjectPath, SerializeDict, Type, Value};
 use zbus::{fdo, interface, ObjectServer};
 
-use super::{request_name, Start};
+use super::Start;
 use crate::backend::IpcOutputMap;
 use crate::utils::{CastSessionId, CastStreamId};
 
@@ -170,7 +171,7 @@ impl Session {
         if let Err(err) = self.to_niri.send(ScreenCastToNiri::StopCast {
             session_id: self.id,
         }) {
-            warn!("error sending StopCast to niri: {err:?}");
+            warn!("error sending StopCast to ciri: {err:?}");
         }
 
         let streams = mem::take(&mut *self.streams.lock().unwrap());
@@ -318,11 +319,15 @@ impl ScreenCast {
 }
 
 impl Start for ScreenCast {
-    fn start(self, monitor: bool) -> anyhow::Result<zbus::blocking::Connection> {
+    fn start(self) -> anyhow::Result<zbus::blocking::Connection> {
         let conn = zbus::blocking::Connection::session()?;
+        let flags = RequestNameFlags::AllowReplacement
+            | RequestNameFlags::ReplaceExisting
+            | RequestNameFlags::DoNotQueue;
+
         conn.object_server()
             .at("/org/gnome/Mutter/ScreenCast", self)?;
-        request_name(&conn, "org.gnome.Mutter.ScreenCast", monitor)?;
+        conn.request_name_with_flags("org.gnome.Mutter.ScreenCast", flags)?;
 
         Ok(conn)
     }
@@ -384,7 +389,7 @@ impl Stream {
         };
 
         if let Err(err) = self.to_niri.send(msg) {
-            warn!("error sending StartCast to niri: {err:?}");
+            warn!("error sending StartCast to ciri: {err:?}");
         }
     }
 }

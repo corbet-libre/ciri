@@ -417,7 +417,7 @@ impl State {
         let mod_key = self.backend.mod_key(&self.niri.config.borrow());
 
         let serial = SERIAL_COUNTER.next_serial();
-        let time = Event::time(&event);
+        let time = Event::time_msec(&event);
         let pressed = event.state() == KeyState::Pressed;
 
         // Stop bind key repeat on any release. This won't work 100% correctly in cases like:
@@ -447,7 +447,7 @@ impl State {
         #[cfg(feature = "dbus")]
         let block = {
             let block = self.a11y_process_key(
-                Duration::from_micros(time.micros()),
+                Duration::from_millis(u64::from(time)),
                 event.key_code(),
                 event.state(),
             );
@@ -2496,7 +2496,7 @@ impl State {
                     &RelativeMotionEvent {
                         delta: event.delta(),
                         delta_unaccel: event.delta_unaccel(),
-                        time: event.time(),
+                        utime: event.time(),
                     },
                 );
 
@@ -2607,7 +2607,7 @@ impl State {
                     &RelativeMotionEvent {
                         delta: event.delta(),
                         delta_unaccel: event.delta_unaccel(),
-                        time: event.time(),
+                        utime: event.time(),
                     },
                 );
 
@@ -2627,7 +2627,7 @@ impl State {
             &MotionEvent {
                 location: new_pos,
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
             },
         );
 
@@ -2637,7 +2637,7 @@ impl State {
             &RelativeMotionEvent {
                 delta: event.delta(),
                 delta_unaccel: event.delta_unaccel(),
-                time: event.time(),
+                utime: event.time(),
             },
         );
 
@@ -2728,7 +2728,7 @@ impl State {
             &MotionEvent {
                 location: pos,
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
             },
         );
 
@@ -3094,7 +3094,7 @@ impl State {
                 button: button_code,
                 state: button_state,
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
             },
         );
         pointer.frame(self);
@@ -3113,7 +3113,7 @@ impl State {
         self.niri.pointer_visibility = PointerVisibility::Visible;
         self.niri.tablet_cursor_location = None;
 
-        let timestamp = Duration::from_micros(event.time().micros());
+        let timestamp = Duration::from_micros(event.time());
 
         let horizontal_amount_v120 = event.amount_v120(Axis::Horizontal);
         let vertical_amount_v120 = event.amount_v120(Axis::Vertical);
@@ -3550,7 +3550,7 @@ impl State {
         let horizontal_amount_v120 = horizontal_amount_v120.map(|x| x * horizontal_factor);
         let vertical_amount_v120 = vertical_amount_v120.map(|x| x * vertical_factor);
 
-        let mut frame = AxisFrame::new(event.time()).source(source);
+        let mut frame = AxisFrame::new(event.time_msec()).source(source);
         if horizontal_amount != 0.0 {
             frame = frame
                 .relative_direction(Axis::Horizontal, event.relative_direction(Axis::Horizontal));
@@ -3568,7 +3568,7 @@ impl State {
             }
         }
 
-        if source == AxisSource::Finger || source == AxisSource::Continuous {
+        if source == AxisSource::Finger {
             if event.amount(Axis::Horizontal) == Some(0.0) {
                 frame = frame.stop(Axis::Horizontal);
             }
@@ -3585,17 +3585,7 @@ impl State {
     where
         I::Device: 'static, // Needed for downcasting.
     {
-        self.update_tablet_tool::<I>(&event, true);
-    }
-
-    fn update_tablet_tool<I: InputBackend>(
-        &mut self,
-        event: &(impl Event<I> + TabletToolEvent<I>),
-        send_frame: bool,
-    ) where
-        I::Device: 'static,
-    {
-        let Some(pos) = self.compute_tablet_position(event) else {
+        let Some(pos) = self.compute_tablet_position(&event) else {
             return;
         };
 
@@ -3621,7 +3611,7 @@ impl State {
         let tablet_seat = self.niri.seat.tablet_seat();
         let tool = tablet_seat.get_tool(&event.tool());
         if let Some(tool) = tool {
-            let time = event.time();
+            let time = event.time_msec();
 
             let frame = tablet::tool::AxisFrame {
                 pressure: event.pressure_has_changed().then(|| event.pressure()),
@@ -3633,6 +3623,7 @@ impl State {
                     .wheel_has_changed()
                     .then(|| (event.wheel_delta(), event.wheel_delta_discrete())),
             };
+            tool.axis(self, frame);
 
             tool.motion(
                 self,
@@ -3644,12 +3635,7 @@ impl State {
                 },
             );
 
-            // Set axis after motion to ensure it reaches the new focus surface.
-            tool.axis(self, frame);
-
-            if send_frame {
-                tool.frame(self, time);
-            }
+            tool.frame(self, time);
 
             self.niri.pointer_visibility = PointerVisibility::Visible;
             self.niri.tablet_cursor_location = Some(pos);
@@ -3660,24 +3646,16 @@ impl State {
         self.niri.queue_redraw_all();
     }
 
-    fn on_tablet_tool_tip<I: InputBackend>(&mut self, event: I::TabletToolTipEvent)
-    where
-        I::Device: 'static,
-    {
+    fn on_tablet_tool_tip<I: InputBackend>(&mut self, event: I::TabletToolTipEvent) {
         let tool = self.niri.seat.tablet_seat().get_tool(&event.tool());
 
         let Some(tool) = tool else {
             return;
         };
-
         let tip_state = event.tip_state();
-        if tip_state == TabletToolTipState::Down {
-            // Tip events can come together with axis event data with no separate axis event.
-            self.update_tablet_tool::<I>(&event, false);
-        }
 
         let serial = SERIAL_COUNTER.next_serial();
-        let time = event.time();
+        let time = event.time_msec();
 
         match tip_state {
             TabletToolTipState::Down => {
@@ -3750,7 +3728,7 @@ impl State {
                                 location: pos,
                             };
                             let start_data = AnyStartData::TabletTool(start_data);
-                            let start_timestamp = Duration::from_micros(event.time().micros());
+                            let start_timestamp = Duration::from_micros(event.time());
                             let grab = TouchOverviewGrab::new(
                                 start_data,
                                 start_timestamp,
@@ -3808,8 +3786,6 @@ impl State {
                 }
 
                 tool.up(self, &tablet::tool::UpEvent { serial, time });
-
-                self.update_tablet_tool::<I>(&event, false);
             }
         }
 
@@ -3834,7 +3810,7 @@ impl State {
         let tablet = tablet_seat.get_tablet(&TabletDescriptor::from(&event.device()));
         if let Some(tablet) = tablet {
             let serial = SERIAL_COUNTER.next_serial();
-            let time = event.time();
+            let time = event.time_msec();
 
             match event.state() {
                 ProximityState::In => {
@@ -3937,7 +3913,7 @@ impl State {
                 }
             }
 
-            let time = event.time();
+            let time = event.time_msec();
 
             tool.button(
                 self,
@@ -3983,7 +3959,7 @@ impl State {
             self,
             &GestureSwipeBeginEvent {
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
                 fingers: event.fingers(),
             },
         );
@@ -4054,7 +4030,7 @@ impl State {
             }
         }
 
-        let timestamp = Duration::from_micros(event.time().micros());
+        let timestamp = Duration::from_micros(event.time());
 
         let mut handled = false;
         let res = self
@@ -4104,7 +4080,7 @@ impl State {
         pointer.gesture_swipe_update(
             self,
             &GestureSwipeUpdateEvent {
-                time: event.time(),
+                time: event.time_msec(),
                 delta: event.delta(),
             },
         );
@@ -4148,7 +4124,7 @@ impl State {
             self,
             &GestureSwipeEndEvent {
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
                 cancelled: event.cancelled(),
             },
         );
@@ -4166,7 +4142,7 @@ impl State {
             self,
             &GesturePinchBeginEvent {
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
                 fingers: event.fingers(),
             },
         );
@@ -4179,29 +4155,12 @@ impl State {
             pointer.frame(self);
         }
 
-        let input_sensitivity = self
-            .niri
-            .config
-            .borrow()
-            .input
-            .touchpad
-            .pinch_sensitivity
-            .map(|x| x.0)
-            .unwrap_or(1.);
-        let window_sensitivity = pointer
-            .current_focus()
-            .map(|focused| self.niri.find_root_shell_surface(&focused))
-            .and_then(|root| self.niri.layout.find_window_and_output(&root).unzip().0)
-            .and_then(|window| window.rules().pinch_sensitivity)
-            .unwrap_or(1.);
-        let sensitivity = input_sensitivity * window_sensitivity;
-
         pointer.gesture_pinch_update(
             self,
             &GesturePinchUpdateEvent {
-                time: event.time(),
+                time: event.time_msec(),
                 delta: event.delta(),
-                scale: event.scale().powf(sensitivity),
+                scale: event.scale(),
                 rotation: event.rotation(),
             },
         );
@@ -4219,7 +4178,7 @@ impl State {
             self,
             &GesturePinchEndEvent {
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
                 cancelled: event.cancelled(),
             },
         );
@@ -4237,7 +4196,7 @@ impl State {
             self,
             &GestureHoldBeginEvent {
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
                 fingers: event.fingers(),
             },
         );
@@ -4255,7 +4214,7 @@ impl State {
             self,
             &GestureHoldEndEvent {
                 serial,
-                time: event.time(),
+                time: event.time_msec(),
                 cancelled: event.cancelled(),
             },
         );
@@ -4367,7 +4326,7 @@ impl State {
                     location: pos,
                 };
                 let start_data = AnyStartData::Touch(start_data);
-                let start_timestamp = Duration::from_micros(evt.time().micros());
+                let start_timestamp = Duration::from_micros(evt.time());
                 let grab = TouchOverviewGrab::new(
                     start_data,
                     start_timestamp,
@@ -4413,7 +4372,7 @@ impl State {
                 slot,
                 location: pos,
                 serial,
-                time: evt.time(),
+                time: evt.time_msec(),
             },
         );
 
@@ -4440,7 +4399,7 @@ impl State {
             &UpEvent {
                 slot,
                 serial,
-                time: evt.time(),
+                time: evt.time_msec(),
             },
         )
     }
@@ -4470,7 +4429,7 @@ impl State {
             &TouchMotionEvent {
                 slot,
                 location: pos,
-                time: evt.time(),
+                time: evt.time_msec(),
             },
         );
 
@@ -4816,7 +4775,8 @@ fn should_reset_pointer_inactivity_timer<I: InputBackend>(event: &InputEvent<I>)
 fn allowed_when_locked(action: &Action) -> bool {
     matches!(
         action,
-        Action::ChangeVt(_)
+        Action::Quit(_)
+            | Action::ChangeVt(_)
             | Action::Suspend
             | Action::PowerOffMonitors
             | Action::PowerOnMonitors

@@ -13,9 +13,9 @@ use crate::utils::version;
 #[command(subcommand_value_name = "SUBCOMMAND")]
 #[command(subcommand_help_heading = "Subcommands")]
 pub struct Cli {
-    /// Path to config file (default: `$XDG_CONFIG_HOME/niri/config.kdl`).
+    /// Path to config file (default: `$XDG_CONFIG_HOME/ciri/config.kdl`).
     ///
-    /// This can also be set with the `NIRI_CONFIG` environment variable. If both are set, the
+    /// This can also be set with the `CIRI_CONFIG` environment variable. If both are set, the
     /// command line argument takes precedence.
     #[arg(short, long)]
     pub config: Option<PathBuf>,
@@ -36,22 +36,19 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Sub {
-    /// Communicate with the running niri instance.
+    /// Communicate with the running ciri instance.
     Msg {
         #[command(subcommand)]
         msg: Msg,
         /// Format output as JSON.
         #[arg(short, long)]
         json: bool,
-        /// Print the IPC request as JSON instead of sending it.
-        #[arg(long)]
-        print_request: bool,
     },
     /// Validate the config file.
     Validate {
-        /// Path to config file (default: `$XDG_CONFIG_HOME/niri/config.kdl`).
+        /// Path to config file (default: `$XDG_CONFIG_HOME/ciri/config.kdl`).
         ///
-        /// This can also be set with the `NIRI_CONFIG` environment variable. If both are set, the
+        /// This can also be set with the `CIRI_CONFIG` environment variable. If both are set, the
         /// command line argument takes precedence.
         #[arg(short, long)]
         config: Option<PathBuf>,
@@ -95,7 +92,7 @@ pub enum Msg {
     Output {
         /// Output name.
         ///
-        /// Run `niri msg outputs` to see the output names.
+        /// Run `ciri msg outputs` to see the output names.
         #[arg()]
         output: String,
         /// Configuration to apply.
@@ -104,16 +101,14 @@ pub enum Msg {
     },
     /// Start continuously receiving events from the compositor.
     EventStream,
-    /// Print the version of the running niri instance.
+    /// Print the version of the running ciri instance.
     Version,
-    /// Request an error from the running niri instance.
+    /// Request an error from the running ciri instance.
     RequestError,
     /// Print the overview state.
     OverviewState,
     /// List screencasts.
     Casts,
-    /// Send a raw JSON request to the compositor, reading from stdin.
-    RawRequest,
 }
 
 #[derive(Clone, Debug, clap::ValueEnum)]

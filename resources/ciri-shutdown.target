@@ -1,0 +1,10 @@
+# Derived from upstream niri resources/niri-shutdown.target; the ciri rename
+# and deltas are contributed under Apache-2.0 OR GPL-3.0-or-later. The file
+# as a whole remains GPL-3.0-or-later. See LICENSING.md.
+[Unit]
+Description=Shutdown running ciri session
+DefaultDependencies=no
+StopWhenUnneeded=true
+
+Conflicts=graphical-session.target graphical-session-pre.target
+After=graphical-session.target graphical-session-pre.target
