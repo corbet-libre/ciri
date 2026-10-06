@@ -14,3 +14,18 @@ mode = "eval"
 [checks.fmt]
 kind = "cargo"
 actions = ["fmt"]
+
+[checks.verify]
+kind = "commands"
+commands = [["bash", ".ci/verify.sh"]]
+cache_tools = [["rustc", "-vV"], ["cargo", "--version"], ["rustup", "run", "nightly", "rustc", "-vV"], ["pkg-config", "--version"], ["clang", "--version"]]
+cache_env = ["PKG_CONFIG_PATH", "NIX_CFLAGS_COMPILE", "NIX_LDFLAGS", "LD_LIBRARY_PATH"]
+
+[render]
+tool_revision = "77a5ac18542750de020ebf753d22c3200530282b"
+
+[jobs.verify]
+scheduler = "crow"
+checks = ["native", "eval", "fmt", "verify"]
+workflow = "repository-jobs"
+command = ["bash", ".ci/run-cached.sh"]

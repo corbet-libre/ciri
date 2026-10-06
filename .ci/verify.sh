@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Ports the Linux CI jobs: downstream-contract, test, feature-combination
+# checks, randomized/slow tests, visual-test build, msrv, clippy, rustfmt.
+# Alpine-musl, fedora-container and freebsd-vm jobs are platform-only
+# (documented in REVIEW.md, not ported). Release workflow is separate.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# --pure wipes the environment: preserve the provisioned compiler PATHs so
+# the explicit MSRV/nightly binaries below resolve to the actual toolchains.
+NIX_SHELL=(nix-shell -I "nixpkgs=$NIXPKGS_SRC" --pure --keep PATH --keep CARGO_HOME --keep RUSTUP_HOME .ci/check-shell.nix --run)
+
+echo "--- downstream product contract (CI verbatim; needs full git history)"
+test -x resources/ciri-session
+test -f resources/ciri.desktop
+test -f resources/ciri.service
+test -f resources/ciri-portals.conf
+! git ls-files | grep -E '(^|/)(nixciri|home/richc)(/|$)'
+! grep -R -n -E \
+  'CIRI_SOCKET|ciri[.].*[.]sock|[.]config/niri|/etc/niri|ExecStart=niri|niri[.]desktop|niri[.]service' \
+  Cargo.toml src resources README.md UPSTREAM.md
+grep -q 'name = "ciri"' Cargo.toml
+grep -R -q 'NIRI_SOCKET' src
+grep -F -q 'format!("niri.{wayland_socket_name}.{}.sock"' src/ipc/server.rs
+grep -q 'XDG_CURRENT_DESKTOP", "ciri"' src/main.rs
+test "$(git show --format= --name-only e395a274 | sort -u)" = "src/backend/tty.rs"
+git show --format= e395a274 | git patch-id --stable > /tmp/software-egl.patch-id
+test -s /tmp/software-egl.patch-id
+
+echo "--- test (CI verbatim)"
+"${NIX_SHELL[@]}" "cargo test --no-run --all --exclude niri-visual-tests"
+"${NIX_SHELL[@]}" "cargo test --all --exclude niri-visual-tests -- --nocapture"
+
+echo "--- feature combinations (CI verbatim)"
+"${NIX_SHELL[@]}" "cargo check --no-default-features"
+"${NIX_SHELL[@]}" "cargo check --no-default-features --features dbus"
+"${NIX_SHELL[@]}" "cargo check --no-default-features --features systemd"
+"${NIX_SHELL[@]}" "cargo check --no-default-features --features dinit"
+"${NIX_SHELL[@]}" "cargo check --no-default-features --features xdp-gnome-screencast"
+"${NIX_SHELL[@]}" "cargo check"
+"${NIX_SHELL[@]}" "cargo build --features profile-with-tracy"
+
+echo "--- randomized and slow tests (CI verbatim env; heavy by design)"
+export RUST_BACKTRACE=1 RUN_SLOW_TESTS=1 PROPTEST_CASES=200000 PROPTEST_MAX_LOCAL_REJECTS=200000 PROPTEST_MAX_GLOBAL_REJECTS=200000 PROPTEST_MAX_SHRINK_ITERS=200000
+"${NIX_SHELL[@]}" "cargo test --no-run --all --exclude niri-visual-tests --release"
+"${NIX_SHELL[@]}" "cargo test --all --exclude niri-visual-tests --release"
+
+echo "--- visual tests build only (CI builds; running needs a compositor)"
+"${NIX_SHELL[@]}" "cargo build --package niri-visual-tests"
+
+echo "--- msrv 1.87.0 (CI-verbatim pin; explicit actual binary)"
+MSRV_CARGO="$(rustup which --toolchain 1.87.0 cargo)"
+test -x "$MSRV_CARGO"
+"$MSRV_CARGO" --version
+"${NIX_SHELL[@]}" "$MSRV_CARGO check --all-targets"
+
+echo "--- musl target (alpine-container gate adapted: same features, explicit musl linker)"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$(command -v musl-gcc)"
+"${NIX_SHELL[@]}" "cargo build --target x86_64-unknown-linux-musl --no-default-features --features dbus,xdp-gnome-screencast"
+
+echo "--- clippy (CI verbatim)"
+"${NIX_SHELL[@]}" "cargo clippy --all --all-targets"
+
+echo "--- rustfmt via nightly (explicit actual binary)"
+NIGHTLY_CARGO="$(rustup which --toolchain nightly cargo)"
+test -x "$NIGHTLY_CARGO"
+"$NIGHTLY_CARGO" fmt --all -- --check
