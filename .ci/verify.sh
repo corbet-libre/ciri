@@ -63,5 +63,8 @@ echo "--- clippy (CI verbatim)"
 
 echo "--- rustfmt via nightly (explicit actual binary)"
 NIGHTLY_CARGO="$(rustup which --toolchain nightly cargo)"
+NIGHTLY_RUSTC="$(rustup which --toolchain nightly rustc)"
+export RUSTC="$NIGHTLY_RUSTC" CARGO="$NIGHTLY_CARGO" RUSTUP_TOOLCHAIN=nightly
+export PATH="$(dirname "$NIGHTLY_RUSTC"):$PATH"
 test -x "$NIGHTLY_CARGO"
 "$NIGHTLY_CARGO" fmt --all -- --check
