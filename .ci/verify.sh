@@ -13,7 +13,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 CALLER_PATH="$PATH"
 nix_shell() {
   nix-shell -I "nixpkgs=$NIXPKGS_SRC" --pure --keep CARGO_HOME --keep RUSTUP_HOME .ci/check-shell.nix \
-    --run "export PATH=\"\$PATH:$CALLER_PATH\"; $1"
+    --run "export PATH=\"\$PATH:$CALLER_PATH\"; $1" 2>&1
 }
 
 echo "--- downstream product contract (CI verbatim; needs full git history)"
