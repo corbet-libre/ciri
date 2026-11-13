@@ -2,7 +2,7 @@
 # the reviewed shells. Maps CI DEPS_APT one-to-one; versions come from the
 # pinned nixpkgs revision named by .ci/run-cached.sh.
 { pkgs ? import <nixpkgs> { } }:
-pkgs.mkShell {
+pkgs.mkShell rec {
   buildInputs = [
     pkgs.clang
     pkgs.pkg-config
@@ -19,6 +19,8 @@ pkgs.mkShell {
     pkgs.libdisplay-info_0_3
     pkgs.libadwaita
   ];
+  # The test binaries link these at run time; the pure shell has no other loader path.
+  LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (buildInputs ++ [ pkgs.libGL pkgs.vulkan-loader ]);
   LIBCLANG_PATH = "${pkgs.libclang.lib}/lib";
   PKG_CONFIG_PATH = "${pkgs.systemd.dev}/lib/pkgconfig:${pkgs.wayland.dev}/lib/pkgconfig:${pkgs.libinput.dev}/lib/pkgconfig:${pkgs.dbus.lib}/lib/pkgconfig:${pkgs.pipewire.dev}/lib/pkgconfig:${pkgs.pango}/lib/pkgconfig";
 }
