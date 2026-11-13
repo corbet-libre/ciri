@@ -15,7 +15,8 @@ mode = "eval"
 # cargo fmt action cannot honour them, so the check runs nightly rustfmt as upstream niri does.
 [checks.fmt]
 kind = "commands"
-commands = [["rustup", "run", "nightly", "cargo", "fmt", "--all", "--", "--check"]]
+commands = [["bash", ".ci/fmt.sh"]]
+cache = false
 
 [checks.verify]
 kind = "commands"
