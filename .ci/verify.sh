@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ports the Linux CI jobs: downstream-contract, test, feature-combination
 # checks, randomized/slow tests, visual-test build, msrv, clippy, rustfmt.
-# Alpine-musl, fedora-container and freebsd-vm jobs are platform-only
+# Alpine-musl (needs musl-built system libraries, which a native runner lacks), fedora-container and freebsd-vm jobs are platform-only
 # (documented in REVIEW.md, not ported). Release workflow is separate.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -64,10 +64,6 @@ MSRV_CARGO="$(rustup which --toolchain 1.87.0 cargo)"
 test -x "$MSRV_CARGO"
 "$MSRV_CARGO" --version
 nix_shell "$MSRV_CARGO check --all-targets"
-
-echo "--- musl target (alpine-container gate adapted: same features, explicit musl linker)"
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER="$(command -v musl-gcc)"
-nix_shell "cargo build --target x86_64-unknown-linux-musl --no-default-features --features dbus,xdp-gnome-screencast"
 
 echo "--- clippy (CI verbatim)"
 nix_shell "cargo clippy --all --all-targets"
