@@ -11,9 +11,11 @@ mode = "native"
 kind = "nix"
 mode = "eval"
 
+# niri's rustfmt.toml uses nightly-only options (group_imports, wrap_comments): the stable
+# cargo fmt action cannot honour them, so the check runs nightly rustfmt as upstream niri does.
 [checks.fmt]
-kind = "cargo"
-actions = ["fmt"]
+kind = "commands"
+commands = [["rustup", "run", "nightly", "cargo", "fmt", "--all", "--", "--check"]]
 
 [checks.verify]
 kind = "commands"
