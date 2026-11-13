@@ -11,6 +11,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 NIX_SHELL=(nix-shell -I "nixpkgs=$NIXPKGS_SRC" --pure --keep PATH --keep CARGO_HOME --keep RUSTUP_HOME .ci/check-shell.nix --run)
 
 echo "--- downstream product contract (CI verbatim; needs full git history)"
+if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+  echo "shallow checkout: fetching the full history the contract needs"
+  git fetch --quiet --unshallow origin || git fetch --quiet --unshallow || true
+fi
+git cat-file -e e395a274^{commit} || { echo "contract commit e395a274 is missing from the checkout"; exit 1; }
 test -x resources/ciri-session
 test -f resources/ciri.desktop
 test -f resources/ciri.service
