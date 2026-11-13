@@ -23,6 +23,8 @@ kind = "commands"
 commands = [["bash", ".ci/verify.sh"]]
 cache_tools = [["rustc", "-vV"], ["cargo", "--version"], ["rustup", "run", "nightly", "rustc", "-vV"], ["pkg-config", "--version"], ["clang", "--version"]]
 cache_env = ["PKG_CONFIG_PATH", "NIX_CFLAGS_COMPILE", "NIX_LDFLAGS", "LD_LIBRARY_PATH"]
+# The fetch only deepens a shallow checkout to the same commits; the result depends on the tree alone.
+cache_pure = true
 
 [checks.release-build]
 kind = "commands"
