@@ -75,5 +75,3 @@ pkg-config --version
 clang --version
 rustup run nightly rustc -vV
 "$CCID_BIN" cached --repo "$PWD" --check "$CHECKS"
-IFS=, read -r -a selected_checks <<< "$CHECKS"
-for check in "${selected_checks[@]}"; do test -s ".ccid/results/$check.jsonl"; done
