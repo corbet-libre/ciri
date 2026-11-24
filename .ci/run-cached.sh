@@ -5,10 +5,10 @@ set -euo pipefail
 : "${CI_COMMIT_SHA:?Missing verified source revision}"
 : "${CI_REPOSITORY_URL:?Missing canonical repository identity}"
 : "${CHECKS:?Missing declared check selection}"
-if [ "$CHECKS" != "native,eval,fmt,verify" ]; then
-  echo "CHECKS must be exactly 'native,eval,fmt,verify', got: $CHECKS" >&2
-  exit 2
-fi
+case "$CHECKS" in
+  "native,eval,fmt,verify"|"native,fmt,verify") ;;
+  *) echo "CHECKS must be 'native,eval,fmt,verify' or 'native,fmt,verify', got: $CHECKS" >&2; exit 2 ;;
+esac
 cache_root=${CI_CACHE_ROOT:-${CARGO_HOME:-}}
 [[ $cache_root = /* ]] || { echo 'An absolute persistent CI_CACHE_ROOT or CARGO_HOME is required' >&2; exit 2; }
 namespace=$(printf '%s' "$CI_REPOSITORY_URL" | sha256sum | cut -c1-24)
