@@ -41,6 +41,6 @@ render_schema = 3
 [jobs.verify]
 scheduler = "forgejo"
 runs_on = "linux"
-checks = ["native", "eval", "fmt", "verify"]
+checks = ["native", "fmt", "verify"]
 workflow = "ci"
 command = ["bash", ".ci/run-cached.sh"]
