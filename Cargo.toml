@@ -135,7 +135,7 @@ approx = "0.7.0"
 calloop-wayland-source = "0.4.1"
 insta.workspace = true
 proptest = "1.11.0"
-proptest-derive = { version = "0.8.0", features = ["boxed_union"] }
+proptest-derive = { version = "0.9.0", features = ["boxed_union"] }
 rayon = "1.12.0"
 wayland-client = "0.31.15"
 xshell = "0.2.7"
